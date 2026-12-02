@@ -3,33 +3,42 @@ name: Create Release
 on:
    push:
       tags:
-         - 'v**'
-
+         - 'v[0-9]+.[0-9]+.[0-9]+'
    workflow_dispatch:
 
+permissions:
+   contents: write
+
 concurrency:
+   group: release
    cancel-in-progress: true
-   group: "release"
 
 jobs:
    build-and-deploy:
       runs-on: ubuntu-latest
       steps:
-         -  uses: actions/checkout@master
-
-         -  name: Build
-            run: |
-               npm i
-               npm run build
-
-         -  name: Zip
-            run: |
-               pushd dist/dice-so-nice-more-sfx-triggers
-               zip -r ../dice-so-nice-more-sfx-triggers.zip .
-               popd
-
-         -  name: Upload
-            run: |
-               hub release create -a dist/dice-so-nice-more-sfx-triggers.zip -a dist/dice-so-nice-more-sfx-triggers/module.json -m "${{ github.ref_name }}" ${{ github.ref_name }}
-            env:
-               GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+         - uses: actions/checkout@main
+         - uses: actions/setup-node@main
+           with:
+              node-version: 'lts/*'
+              check-latest: true
+              cache: npm
+         - run: npm ci
+         - run: npm test
+         - name: Get Release Metadata
+           run: |
+              test "$GITHUB_REF_TYPE" = tag
+              test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+              echo "MODULE_ID=$(node -p 'require("./package.json").name')" >> "$GITHUB_ENV"
+              node script/get-changelog.js --tag "$GITHUB_REF_NAME" > NOTES_FILE.md
+         - run: npm run build:prod
+         - name: Zip
+           run: |
+              pushd "dist/$MODULE_ID"
+              zip -r "../$MODULE_ID.zip" .
+              popd
+         - name: Create Release
+           run: |
+              gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes-file NOTES_FILE.md "dist/$MODULE_ID.zip" "dist/$MODULE_ID/module.json"
+           env:
+              GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,51 @@
+{
+	"title": "More SFX Triggers for Dice So Nice",
+	"description": "Adds more \"Special Effects\" triggers to Dice So Nice!",
+	"authors": [
+		{
+			"name": "cirrahn",
+			"url": "https://www.patreon.com/cirrahn",
+			"discord": "cirrahn",
+			"flags": {
+				"patreon": "cirrahn",
+				"github": "cirrahn"
+			}
+		}
+	],
+	"keywords": [
+		"dice"
+	],
+	"languages": [
+		{
+			"lang": "en",
+			"name": "English",
+			"path": "lang/en.json"
+		}
+	],
+	"readme": "README.md",
+	"license": "MIT",
+	"compatibility": {
+		"minimum": "10",
+		"verified": "10.291"
+	},
+	"esmodules": [
+		"module.js"
+	],
+	"relationships": {
+		"requires": [
+			{
+				"id": "dice-so-nice",
+				"type": "module"
+			},
+			{
+				"id": "lib-wrapper",
+				"type": "module"
+			},
+			{
+				"id": "dnd5e",
+				"type": "system"
+			}
+		]
+	},
+	"repository": "https://github.com/cirrahn/foundry-dice-so-nice-more-sfx-triggers"
+}
