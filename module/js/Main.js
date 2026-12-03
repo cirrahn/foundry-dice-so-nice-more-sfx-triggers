@@ -16,26 +16,61 @@ class Idents {
 }
 
 class Patches {
-	static FN_PATCH_SPAWN_DICE = (fn, ...args) => {
-		const [dicedata] = args;
+	static _wrapperIds = {};
 
-		// If there is 1 or 0 SFX, bail out
-		if ((dicedata?.specialEffects?.length || 0) <= 1) return fn(...args);
+	static _patch__game_dice3d_box_constructor_prototype_startUnifiedBatch (fn, ...args) {
+		if (!args[0]?.length) return fn(...args);
 
-		// If none of the SFX belong to us, bail out
-		if (!dicedata.specialEffects.some(sfx => Idents.ALL_IDENTS.has(sfx?.diceType))) return fn(...args);
-
-		// Filter down to SFX belonging to us
-		dicedata.specialEffects = dicedata.specialEffects.filter(sfx => Idents.ALL_IDENTS.has(sfx?.diceType));
+		args[0].forEach(({dice}) => dice.forEach(die => {
+			if (!die.specialEffects?.some(sfx => Idents.ALL_IDENTS.has(sfx.diceType))) return;
+			die.specialEffects = die.specialEffects.filter(sfx => Idents.ALL_IDENTS.has(sfx.diceType));
+		}));
 
 		return fn(...args);
-	};
+	}
 
-	static onConfigChange_isSquashNonSpecificSfx (value) {
-		if (value === undefined) value = game.settings.get(Consts.MODULE_ID, "isSquashNonSpecificSfx");
+	static onConfigChange_isSquashNonSpecificSfx () {
+		const fnPath = "game.dice3d.box.constructor.prototype.startUnifiedBatch";
 
-		if (value) window.libWrapper.register(Consts.MODULE_ID, "game.dice3d.box.spawnDice", Patches.FN_PATCH_SPAWN_DICE, "WRAPPER");
-		else window.libWrapper.unregister(Consts.MODULE_ID, "game.dice3d.box.spawnDice", false);
+		if (!game.settings.get(Consts.MODULE_ID, "isSquashNonSpecificSfx")) {
+			if (this._wrapperIds[fnPath] == null) return;
+
+			libWrapper.unregister(Consts.MODULE_ID, this._wrapperIds[fnPath]);
+			delete this._wrapperIds[fnPath];
+			return;
+		}
+
+		if (this._wrapperIds[fnPath] != null) return;
+		this._wrapperIds[fnPath] = libWrapper.register(
+			Consts.MODULE_ID,
+			fnPath,
+			this._patch__game_dice3d_box_constructor_prototype_startUnifiedBatch,
+			"WRAPPER",
+		);
+	}
+
+	/* -------------------------------------------- */
+
+	static setRollSfx (roll, ident) {
+		const die = roll.dice.find(it => it.faces === 20);
+		if (die?.total == null) return;
+		die.options.sfx = {id: ident, result: die.total};
+	}
+}
+
+class MessageUtils {
+	static getSfxIdent (message) {
+		if (!message) return null;
+		const {skill, ability, tool} = message.system;
+		switch (message.type) {
+			case "check": {
+				if (skill) return Idents.getSkillIdent(skill);
+				if (ability && !tool) return Idents.getAbilityTestIdent(ability);
+				return null;
+			}
+			case "save": return ability ? Idents.getSaveIdent(ability) : null;
+			default: return null;
+		}
 	}
 }
 
@@ -45,15 +80,13 @@ Hooks.on("init", () => {
 		"isSquashNonSpecificSfx",
 		{
 			name: "DSNMSFXT.Squash Clashing SFX",
-			hint: "DSNMSFXT.When dnd5e-specific SFX is triggered for a roll (e.g., when rolling a skill), and non-dnd5e-specific SFX is triggered (e.g., when rolling a d20 value), squash the latter SFX if both would trigger for the same roll.",
+			hint: "DSNMSFXT.When dnd5e-specific SFX is triggered for a roll (i.e., when rolling a skill), and non-dnd5e-specific SFX is triggered (i.e., when rolling a d20 value), squash the latter SFX if both would trigger for the same roll.",
 			default: false,
 			type: Boolean,
 			scope: "world",
 			config: true,
 			restricted: true,
-			onChange: value => {
-				Patches.onConfigChange_isSquashNonSpecificSfx(value);
-			},
+			onChange: () => Patches.onConfigChange_isSquashNonSpecificSfx(),
 		},
 	);
 });
@@ -65,33 +98,30 @@ Hooks.once("diceSoNiceReady", (dice3d) => {
 
 	Object.entries(CONFIG.DND5E.skills)
 		.forEach(([skl, info]) => {
-			dice3d.addSFXTrigger(Idents.getSkillIdent(skl), `Skill: ${info.label}`, foundry.utils.deepClone(d20Results));
+			dice3d.addSFXTrigger(Idents.getSkillIdent(skl), `Skill: ${game.i18n.localize(info.label)}`, foundry.utils.deepClone(d20Results));
 		});
 
 	Object.entries(CONFIG.DND5E.abilities)
-		.forEach(([abil, label]) => dice3d.addSFXTrigger(Idents.getSaveIdent(abil), `Save: ${label}`, foundry.utils.deepClone(d20Results)));
+		.forEach(([abil, info]) => dice3d.addSFXTrigger(Idents.getSaveIdent(abil), `Save: ${game.i18n.localize(info.label)}`, foundry.utils.deepClone(d20Results)));
 
 	Object.entries(CONFIG.DND5E.abilities)
-		.forEach(([abil, label]) => dice3d.addSFXTrigger(Idents.getAbilityTestIdent(abil), `Ability Test: ${label}`, foundry.utils.deepClone(d20Results)));
+		.forEach(([abil, info]) => dice3d.addSFXTrigger(Idents.getAbilityTestIdent(abil), `Ability Test: ${game.i18n.localize(info.label)}`, foundry.utils.deepClone(d20Results)));
 });
 
-Hooks.on("dnd5e.rollSkill", (actor, roll, skill) => {
-	roll.dice[0].options.sfx = {
-		id: Idents.getSkillIdent(skill),
-		result: roll.dice[0].total,
-	};
+Hooks.on("dnd5e.rollSkill", (rolls, {skill}) => {
+	rolls.forEach(roll => Patches.setRollSfx(roll, Idents.getSkillIdent(skill)));
 });
 
-Hooks.on("dnd5e.rollAbilitySave", (actor, roll, abil) => {
-	roll.dice[0].options.sfx = {
-		id: Idents.getSaveIdent(abil),
-		result: roll.dice[0].total,
-	};
+Hooks.on("dnd5e.rollSavingThrow", (rolls, {ability}) => {
+	rolls.forEach(roll => Patches.setRollSfx(roll, Idents.getSaveIdent(ability)));
 });
 
-Hooks.on("dnd5e.rollAbilityTest", (actor, roll, abil) => {
-	roll.dice[0].options.sfx = {
-		id: Idents.getAbilityTestIdent(abil),
-		result: roll.dice[0].total,
-	};
+Hooks.on("dnd5e.rollAbilityCheck", (rolls, {ability}) => {
+	rolls.forEach(roll => Patches.setRollSfx(roll, Idents.getAbilityTestIdent(ability)));
+});
+
+Hooks.on("diceSoNiceRollStart", (messageId, context) => {
+	const ident = MessageUtils.getSfxIdent(game.messages.get(messageId));
+	if (!ident) return;
+	Patches.setRollSfx(context.dsnRoll || context.roll, ident);
 });

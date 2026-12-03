@@ -25,8 +25,8 @@
 	"readme": "README.md",
 	"license": "MIT",
 	"compatibility": {
-		"minimum": "10",
-		"verified": "10.291"
+		"minimum": "14",
+		"verified": "14.371"
 	},
 	"esmodules": [
 		"module.js"
@@ -35,15 +35,24 @@
 		"requires": [
 			{
 				"id": "dice-so-nice",
-				"type": "module"
+				"type": "module",
+				"compatibility": {
+					"minimum": "6.4.5"
+				}
 			},
 			{
 				"id": "lib-wrapper",
 				"type": "module"
-			},
+			}
+		],
+		"systems": [
 			{
 				"id": "dnd5e",
-				"type": "system"
+				"type": "system",
+				"compatibility": {
+					"minimum": "6.0.0",
+					"verified": "6.1.1"
+				}
 			}
 		]
 	},
